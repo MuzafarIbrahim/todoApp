@@ -1,81 +1,80 @@
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from typing import List, Optional
 
 app = FastAPI()
 
-tasks = [
-    {
-        "id": 1,
-        "title": "Learn FastAPI with FlyRank",
-        "done": False
-    }, 
-    {
-        "id": 2,
-        "title": "Build a Todo App with CRUD.",
-        "done": False
-    }, 
-    {
-        "id": 3,
-        "title": "Commit to Git for history and tracking",
-        "done": False
-    }
+class Task(BaseModel):
+    id: int
+    title: str
+    description: Optional[str] = None
+    done: bool = False
+
+tasks_db = [
+    {"id": 1, "title": "Buy groceries", "description": "Milk, Bread, Cheese", "done": False},
+    {"id": 2, "title": "Learn FastAPI", "description": "Read the official documentation", "done": False},
 ]
 
-class TaskCreate(BaseModel):
-    title: str
-
-class TaskUpdate(BaseModel):
-    title:  str
-    done: bool
-
-@app.get("/")
-def home():
-    return {"message": "Hello World!"}
-
-@app.get("/health")
-def get_health():
-    return {
-        "status": "OK"
-    }
-
-@app.get("/tasks")
+@app.get("/tasks", response_model=List[Task])
 def get_tasks():
-    return tasks
+    """
+    Retrieve all tasks.
+    """
+    return tasks_db
 
-@app.get("/tasks/{task_id}")
+@app.get("/tasks/{task_id}", response_model=Task)
 def get_task(task_id: int):
-    for task in tasks:
-        if task["id"] == task_id:
-            return task
-    raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    """
+    Retrieve a single task by its ID.
+    """
+    task = next((task for task in tasks_db if task["id"] == task_id), None)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
 
-@app.post("/tasks", status_code=status.HTTP_201_CREATED)
-def create_task(task: TaskCreate):
-    new_task = {
-        "id": len(tasks) + 1,
-        "title": task.title,
-        "done": False
-    }
+@app.post("/tasks", response_model=Task, status_code=201)
+def create_task(task: Task):
+    """
+    Create a new task.
+    """
+    if any(t["id"] == task.id for t in tasks_db):
+        raise HTTPException(status_code=400, detail="Task with this ID already exists")
+    tasks_db.append(task.dict())
+    return task
 
-    tasks.append(new_task)
-    return new_task
-    
-    
-@app.put("/tasks/{task_id}")
-def update_task(task_id: int, updated_task: TaskUpdate):
-    for task in tasks:
-        if task["id"] == task_id:
-            if not updated_task.title.strip():
-                raise HTTPException(status_code=400, detail="Title cannot be empty")
-            task["title"] = updated_task.title
-            task["done"]=updated_task.done
-            return task
-    raise HTTPException(status_code=404, detail=f"Task {task_id} not found.")
+@app.put("/tasks/{task_id}", response_model=Task)
+def update_task(task_id: int, updated_task: Task):
+    """
+    Update an existing task.
+    """
+    task_index = next((index for index, task in enumerate(tasks_db) if task["id"] == task_id), None)
+    if task_index is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if task_id != updated_task.id:
+        raise HTTPException(status_code=400, detail="Task ID in the path and body do not match")
 
-@app.delete("/tasks/{task_id}", status_code =204)
+    tasks_db[task_index] = updated_task.dict()
+    return updated_task
+
+@app.delete("/tasks/{task_id}", status_code=204)
 def delete_task(task_id: int):
-    for task in tasks:
-        if task["id"] == task_id:
-            tasks.remove(task)
-            return
-    raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    """
+    Delete a task.
+    """
+    global tasks_db
+    initial_len = len(tasks_db)
+    tasks_db = [task for task in tasks_db if task["id"] != task_id]
+    if len(tasks_db) == initial_len:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return
+
+@app.put("/tasks/{task_id}/done", response_model=Task)
+def mark_task_as_done(task_id: int):
+    """
+    Mark a task as done.
+    """
+    task = next((task for task in tasks_db if task["id"] == task_id), None)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    task["done"] = True
+    return task
